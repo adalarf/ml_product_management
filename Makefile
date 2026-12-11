@@ -3,10 +3,12 @@
 ENV_FILE ?= .env
 CONFIG ?= configs/grid.yaml
 ARGS ?=
+SERVING_CONFIG ?= configs/serving.yaml
+export MLPM_SERVING_CONFIG = $(SERVING_CONFIG)
 GIT_SHA := $(shell git rev-parse HEAD)
 export GIT_SHA
 
-.PHONY: infra-up infra-down train experiments test
+.PHONY: infra-up infra-down train experiments
 
 infra-up:
 	docker compose --env-file $(ENV_FILE) build mlflow trainer
@@ -20,9 +22,6 @@ train:
 
 experiments:
 	uv run --locked mlpm-experiments --config $(CONFIG) --env-file $(ENV_FILE) $(ARGS)
-
-test:
-	uv run --locked python -m unittest discover -s tests -v
 
 s3-up:
 	docker compose --env-file $(ENV_FILE) up -d --wait rustfs
@@ -60,3 +59,21 @@ check:
 	uv run --locked ruff check .
 	uv run --locked ruff format --check .
 	uv run --locked mypy src
+
+.PHONY: export serve-up verify load-test serve-down
+
+export:
+	docker compose --env-file $(ENV_FILE) build exporter
+	docker compose --env-file $(ENV_FILE) run --rm exporter --config $(SERVING_CONFIG) $(ARGS)
+
+serve-up:
+	docker compose --env-file $(ENV_FILE) up -d --build --wait triton wrapper
+
+verify:
+	uv run --locked --env-file $(ENV_FILE) mlpm-verify --config $(SERVING_CONFIG) $(ARGS)
+
+load-test:
+	uv run --locked --env-file $(ENV_FILE) mlpm-load-test --config $(SERVING_CONFIG) $(ARGS)
+
+serve-down:
+	docker compose --env-file $(ENV_FILE) --profile serving down

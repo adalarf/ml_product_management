@@ -1,0 +1,14 @@
+model_s3_path: models/cifar10-hw3/final-00-simple_cnn-lr0.001-bs64-seed42-20261120T173442-104cb409
+model_name: cifar_cnn
+model_version: "1"
+repository: model_repository
+artifacts: artifacts/serving
+cache: data/processed/serving
+max_batch_size: 64
+instances: 2
+queue_delay_us: 500
+intra_op_threads: 2
+workers: 16
+triton_url: triton:8000
+service_url: http://localhost:8080
+timeout: 30
