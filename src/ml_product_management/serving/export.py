@@ -13,6 +13,7 @@ import torch
 from torch import nn
 
 from ml_product_management.config import PipelineError
+from ml_product_management.data.dataset import read_annotation
 from ml_product_management.s3.storage import S3Storage
 from ml_product_management.serving.config import (
     DEFAULT_CONFIG,
@@ -95,6 +96,32 @@ def export(config: ServingConfig, storage: S3Storage) -> dict[str, Any]:
         classes = checkpoint["classes"]
         if not classes or len(set(classes)) != len(classes):
             raise PipelineError("Invalid checkpoint classes")
+        info = manifest["files"]["annotations/test.json"]
+        fetch_checked(
+            storage, data_prefix, root, "annotations/test.json", info["sha256"], info["size"]
+        )
+        annotation = read_annotation(root / "annotations/test.json", "")
+        if annotation["classes"] != classes:
+            raise PipelineError("Test classes differ from checkpoint classes")
+        examples = []
+        labels: set[int] = set()
+        for record in annotation["images"]:
+            label = record["label"]
+            if not 0 <= label < len(classes) or record["label_name"] != classes[label]:
+                raise PipelineError("Invalid test class label")
+            if label in labels:
+                continue
+            fetch_checked(storage, data_prefix, root, record["file_name"], record["sha256"])
+            name = "examples/" + Path(record["file_name"]).name
+            target = config.artifact_dir / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / record["file_name"], target)
+            examples.append({"file_name": name, "label": label})
+            labels.add(label)
+            if len(examples) == 5:
+                break
+        if len(examples) != 5:
+            raise PipelineError("Test dataset must contain at least five classes for the demo")
         model = build_model(run.model, len(classes))
         model.load_state_dict(checkpoint["state_dict"], strict=True)
         differences = export_onnx(model, root / "model.onnx", config.max_batch_size)
@@ -108,6 +135,7 @@ def export(config: ServingConfig, storage: S3Storage) -> dict[str, Any]:
             "run_name": run.run_name,
             "data_s3_path": run.data.s3_path,
             "classes": classes,
+            "examples": examples,
             "best_epoch": checkpoint["best_epoch"],
             "export_max_abs_diff": differences,
             "serving_config": asdict(config),

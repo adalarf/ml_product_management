@@ -60,7 +60,7 @@ check:
 	uv run --locked ruff format --check .
 	uv run --locked mypy src
 
-.PHONY: export serve-up verify load-test serve-down
+.PHONY: export serve-up verify load-test serve-down demo-up demo-down
 
 export:
 	docker compose --env-file $(ENV_FILE) build exporter
@@ -77,3 +77,9 @@ load-test:
 
 serve-down:
 	docker compose --env-file $(ENV_FILE) --profile serving down
+
+demo-up:
+	docker compose --env-file $(ENV_FILE) up -d --build --wait triton wrapper demo
+
+demo-down:
+	docker compose --env-file $(ENV_FILE) --profile serving --profile demo down

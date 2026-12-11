@@ -175,6 +175,32 @@ services:
       retries: 20
       start_period: 10s
 
+  demo:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: docker/serving.Dockerfile
+    command: ["mlpm-demo"]
+    depends_on:
+      wrapper:
+        condition: service_healthy
+    environment:
+      MLPM_WRAPPER_URL: ${MLPM_WRAPPER_URL:-http://wrapper:8080}
+      MLPM_DEMO_TIMEOUT: ${MLPM_DEMO_TIMEOUT:-10}
+      MLPM_SERVING_CONFIG: ${MLPM_SERVING_CONFIG:-configs/serving.yaml}
+      GRADIO_ANALYTICS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-7860}:7860"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./artifacts/serving:/app/artifacts/serving:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:7860/', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
 volumes:
   rustfs_data:
   postgres_data:
