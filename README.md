@@ -113,7 +113,6 @@ make data            # только если processed/cifar10/v1/ ещё нет
 make train CONFIG=configs/smoke.yaml
 make experiments CONFIG=configs/grid.yaml
 make check
-make test
 make infra-down
 ```
 
@@ -206,22 +205,103 @@ Baseline и сетка: 10 000 train-изображений и 5 эпох. Фи�
 После обучения на полном train итоговая модель получила accuracy `71.60%` и macro-F1 `0.7158` на test.
 Сравнение baseline и сетки выполнено при одинаковом бюджете; финальный результат получен при увеличенном объёме train и числе эпох.
 
-Проверены сборка образов и healthcheck, создание обоих бакетов, конвейер данных,
-идемпотентность ingest, изменение learning rate через YAML и статус FAILED при
-отсутствующей версии данных. Для всех восьми запусков проверены история метрик,
-лучшая эпоха и SHA-256 моделей/конфигов/метрик в S3; конфиги и модели также скачаны
-через MLflow с явным отключением presigned-режима на клиенте. `make check` и все
-13 тестов проходят. Сохранность после `down/up` и применение новых серверных
-настроек к работающему контейнеру в этой проверке не выполнялись.
 <!-- HW3_RESULTS_END -->
 
 ## Проверки и сдача
 
 `make check` проверяет Ruff, форматирование и строгий mypy без исправления файлов.
-`make test` проверяет нормализацию, кеш, выбор подмножества, метрики, лучший
-чекпоинт, изоляцию test и оркестрацию серии. GitHub Actions выполняет обе команды
-на pull request.
+Перед сдачей выполните эту команду локально.
 
 Для сдачи нужны ссылка на репозиторий и PR в `main` с успешными проверками.
-Защита `main` настраивается в GitHub: обязательный PR и успешный job `check`.
+Защита `main` настраивается в GitHub: прямой push запрещён, изменения принимаются через PR.
 Веб-интерфейс MLflow локальный; его история сохраняется в volumes.
+
+# Serving
+
+ДЗ №4 использует финальную CNN из эксперимента `cifar10-hw3`, запуск
+`final-00-simple_cnn-lr0.001-bs64-seed42-20261120T173442-104cb409`.
+Выбран чекпоинт эпохи 5.
+Исходные test-метрики: loss `0.8491190983`, accuracy `0.7160`, macro-F1 `0.7157906007`.
+Версия данных - `processed/cifar10/v1`, имя в Triton - `cifar_cnn`, версия - `1`.
+
+## Запуск сервиса
+
+```bash
+make setup
+cp .env.example .env
+make s3-up
+# в S3 должны быть processed/cifar10/v1/ и models/cifar10-hw3/<run_name>/ из ДЗ №3.
+make export
+make serve-up
+curl --fail http://localhost:8080/health
+curl --fail -F 'file=@data/interim/cifar10/images/test_00000.png' \
+  http://localhost:8080/predict
+make verify
+make load-test
+make serve-down
+```
+
+Для существующего хранилища используйте тот же `COMPOSE_PROJECT_NAME`, что при
+обучении, иначе Compose подключит другой volume. Проведённая серия ДЗ №3 лежит
+в проекте `mlpm-hw3-check`: перед командами можно выполнить
+`export COMPOSE_PROJECT_NAME=mlpm-hw3-check`
+
+## HTTP-контракт и параметры Triton
+
+`POST /predict` принимает один PNG/JPEG в multipart-поле `file`, до 10 MiB.
+Возвращает JSON с полями `class_id`, `class_name`, `probabilities` (в порядке
+классов checkpoint), `model_name`, `model_version`. Пустой файл, не изображение
+и неподдерживаемый формат дают `400`, отсутствие поля - `422`, слишком большой
+файл - `413`, ошибка Triton - `503`. `GET /health` проверяет готовность сервера
+и выбранной версии модели; при недоступности возвращает `503`.
+
+Препроцессинг: RGB, при необходимости bilinear resize до 32×32, float32 / 255,
+CHW и нормализация по mean/std из `stats.json` исходной версии данных.
+
+Клиент Triton создаётся один раз при старте приложения. `MLPM_TRITON_URL`,
+`MLPM_SERVING_CONFIG` и `MLPM_STATS_PATH` позволяют задать адрес, конфиг и статистики
+через окружение.
+
+Triton использует только ONNX Runtime CPU: FP32-вход `input` `[N,3,32,32]`,
+выход `logits` `[N,10]`, динамический батч до 64, очередь dynamic batching до
+500 мкс. Два экземпляра позволяют обрабатывать независимые запросы параллельно;
+два intra-op потока на экземпляр и один inter-op поток ограничивают конкуренцию
+за CPU с клиентом и обёрткой. HTTP/gRPC/metrics доступны с хоста
+на 8000/8001/8002; обёртка - на 8080.
+
+## Проверка метрик
+
+`make verify` скачивает test-разметку и все соответствующие PNG из S3,
+проверяет хеши и отправляет каждую картинку через `POST /predict`.
+
+По умолчанию абсолютные допуски для всех трёх метрик - `1e-4`.
+Для loss это допускает малые различия FP32 между PyTorch и ONNX Runtime;
+для accuracy - не более одного изменившегося ответа на 10 000 изображений;
+для macro-F1 - малое изменение матрицы ошибок. Переопределение:
+
+```bash
+make verify ARGS='--loss-tolerance 0.0001 --accuracy-tolerance 0.0001 --macro-f1-tolerance 0.0001'
+```
+
+<!-- HW4_RESULTS_START -->
+
+| Метрика | При обучении | В сервисе | Абсолютная разница | Допуск |
+|---|---:|---:|---:|---:|
+| loss | 0.8491190983 | 0.8491190954 | 2.93e-9 | 0.0001 |
+| accuracy | 0.7160000000 | 0.7160000000 | 0 | 0.0001 |
+| macro-F1 | 0.7157906007 | 0.7157906007 | 0 | 0.0001 |
+
+<!-- HW4_RESULTS_END -->
+
+## Нагрузочный тест
+
+`make load-test` выполняет ступени 1, 2, 5 и 10 workers последовательно.
+
+```bash
+make load-test ARGS='--workers 1 2 5 10 --requests 1000 --warmup 50 --seed 42'
+# при необходимости уточните оборудование и расположение:
+make load-test ARGS='--cpu "CPU model" --physical-cores 8 --placement "client and Docker on the same host"'
+```
+
+Итоговый отчёт с условиями,
+таблицей и выводами - [reports/load_test.md](reports/load_test.md).

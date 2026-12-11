@@ -6,12 +6,20 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "boto3==1.43.123",
+    "fastapi==0.165.0",
+    "httpx==0.29.0",
     "mlflow-skinny==3.16.0",
     "numpy==2.5.4",
+    "onnx==1.23.2",
+    "onnxruntime==1.32.0",
+    "onnxscript==0.7.2",
     "pillow==13.0.0",
+    "python-multipart==0.0.34",
     "pyyaml==6.0.3",
     "torch==2.15.0",
     "torchvision==0.29.2",
+    "tritonclient[http]==2.73.0",
+    "uvicorn==0.54.0",
 ]
 
 [dependency-groups]
@@ -32,6 +40,9 @@ mlpm-stats = "ml_product_management.data.stats:main"
 mlpm-export-to-s3 = "ml_product_management.s3.export_to_s3:main"
 mlpm-train = "ml_product_management.training.train:main"
 mlpm-experiments = "ml_product_management.training.experiments:main"
+mlpm-export = "ml_product_management.serving.export:main"
+mlpm-verify = "ml_product_management.serving.verify:main"
+mlpm-load-test = "ml_product_management.serving.load_test:main"
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
@@ -71,3 +82,8 @@ exclude = [
     'build/',
     'dist/',
 ]
+
+[[tool.mypy.overrides]]
+# ONNX's generated third-party types cannot be serialized by the pinned mypy.
+module = ["onnx_ir.*"]
+follow_imports = "skip"

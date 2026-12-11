@@ -31,6 +31,7 @@ data/raw/
 data/interim/
 data/processed/
 artifacts/
+model_repository/
 outputs/
 dist/
 build/

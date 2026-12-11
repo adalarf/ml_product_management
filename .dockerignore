@@ -5,6 +5,8 @@
 .venv
 data
 artifacts
+model_repository
+reports
 outputs
 **/__pycache__
 .mypy_cache
@@ -13,4 +15,3 @@ outputs
 .pre-commit-cache
 .idea
 .vscode
-tests

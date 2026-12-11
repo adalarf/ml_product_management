@@ -113,6 +113,68 @@ services:
       - training_cache:/cache
       - ./artifacts:/app/artifacts
 
+  exporter:
+    profiles: ["serving"]
+    build:
+      context: .
+      dockerfile: docker/serving.Dockerfile
+    entrypoint: ["mlpm-export"]
+    command: ["--config", "configs/serving.yaml"]
+    depends_on:
+      create-bucket:
+        condition: service_completed_successfully
+    environment:
+      S3_ENDPOINT_URL: ${S3_INTERNAL_ENDPOINT_URL}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION:-us-east-1}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./model_repository:/app/model_repository
+      - ./artifacts/serving:/app/artifacts/serving
+
+  triton:
+    profiles: ["serving"]
+    image: nvcr.io/nvidia/tritonserver:26.09-py3
+    command: ["tritonserver", "--model-repository=/models", "--strict-model-config=true", "--exit-on-error=true"]
+    ports:
+      - "127.0.0.1:${TRITON_HTTP_PORT:-8000}:8000"
+      - "127.0.0.1:${TRITON_GRPC_PORT:-8001}:8001"
+      - "127.0.0.1:${TRITON_METRICS_PORT:-8002}:8002"
+    volumes:
+      - ./model_repository:/models:ro
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--max-time", "3", "http://localhost:8000/v2/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  wrapper:
+    profiles: ["serving"]
+    build:
+      context: .
+      dockerfile: docker/serving.Dockerfile
+    depends_on:
+      triton:
+        condition: service_healthy
+    environment:
+      MLPM_TRITON_URL: triton:8000
+      MLPM_SERVING_CONFIG: ${MLPM_SERVING_CONFIG:-configs/serving.yaml}
+      MLPM_STATS_PATH: ${MLPM_STATS_PATH:-/app/artifacts/serving/stats.json}
+    ports:
+      - "127.0.0.1:${SERVING_PORT:-8080}:8080"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./artifacts/serving:/app/artifacts/serving:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
 volumes:
   rustfs_data:
   postgres_data:

@@ -1,0 +1,10 @@
+name: "$model_name"
+backend: "onnxruntime"
+max_batch_size: $max_batch_size
+version_policy { specific { versions: [ $model_version ] } }
+input [ { name: "input" data_type: TYPE_FP32 dims: [ 3, 32, 32 ] } ]
+output [ { name: "logits" data_type: TYPE_FP32 dims: [ $num_classes ] } ]
+dynamic_batching { max_queue_delay_microseconds: $queue_delay_us }
+instance_group [ { count: $instances kind: KIND_CPU } ]
+parameters { key: "intra_op_thread_count" value: { string_value: "$intra_op_threads" } }
+parameters { key: "inter_op_thread_count" value: { string_value: "1" } }
