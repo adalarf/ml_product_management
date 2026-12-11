@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "boto3==1.43.123",
     "fastapi==0.165.0",
+    "gradio==6.33.0",
     "httpx==0.29.0",
     "mlflow-skinny==3.16.0",
     "numpy==2.5.4",
@@ -43,6 +44,7 @@ mlpm-experiments = "ml_product_management.training.experiments:main"
 mlpm-export = "ml_product_management.serving.export:main"
 mlpm-verify = "ml_product_management.serving.verify:main"
 mlpm-load-test = "ml_product_management.serving.load_test:main"
+mlpm-demo = "ml_product_management.demo:main"
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
